@@ -76,8 +76,8 @@
     }
   },
   "dependencies": {
-    "@lit/react": "^1.0.8",
-    "@popperjs/core": "^2.11.7"
+    "@floating-ui/dom": "^1.8.0",
+    "@lit/react": "^1.0.8"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

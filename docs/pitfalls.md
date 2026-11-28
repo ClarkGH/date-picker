@@ -101,13 +101,13 @@ Popup libraries (Popper, Floating UI) need both elements to exist and must be to
 - Creating a new instance on every click and never destroying any, which leaks scroll and resize listeners
 - Races: open, close, open quickly, and you get two instances
 
-Here: see [How it works: Popper lifecycle](date-picker.md#popper-lifecycle).
+Here: see [How it works: Positioning lifecycle](date-picker.md#positioning-lifecycle).
 
 ## Popup layering
 
 A floating calendar needs an opaque background, a `z-index`, and an ancestor that doesn't clip it. An `overflow: hidden` parent will cut it off. A transparent calendar over page content is unreadable.
 
-Here: `background: Canvas`, and the calendar is a popover in the browser's top layer, so no parent can clip or cover it. Popper's `strategy: 'fixed'` looked like the fix, but a fixed calendar taller than the space below the field opens off-screen, and the page can't scroll to it.
+Here: `background: Canvas`, and the calendar is a popover in the browser's top layer, so no parent can clip or cover it. A `position: fixed` calendar looked like the fix, but a fixed calendar taller than the space below the field opens off-screen, and the page can't scroll to it.
 
 ## Validation that punishes
 

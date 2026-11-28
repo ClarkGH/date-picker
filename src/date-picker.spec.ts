@@ -6,18 +6,23 @@ import type { DatePicker } from './date-picker.js';
 import { formatDate } from './date-utils.js';
 import './define.js';
 
-// Spy on Popper so the lifecycle (one create per open, one destroy per close) is observable.
+// Spy on Floating UI so the lifecycle (one autoUpdate per open, one cleanup per close) is observable.
 // vi.mock is hoisted above the imports, so the spies it uses must be hoisted too
-const { createPopper, destroy, forceUpdate } = vi.hoisted(() => {
-  const destroySpy = vi.fn();
-  const forceUpdateSpy = vi.fn();
+const { autoUpdate, stopPositioning, computePosition } = vi.hoisted(() => {
+  const stopSpy = vi.fn();
   return {
-    destroy: destroySpy,
-    forceUpdate: forceUpdateSpy,
-    createPopper: vi.fn(() => ({ destroy: destroySpy, forceUpdate: forceUpdateSpy })),
+    stopPositioning: stopSpy,
+    autoUpdate: vi.fn((_anchor: Element, _floating: HTMLElement, _update: () => void) => stopSpy),
+    computePosition: vi.fn(async () => ({ x: 0, y: 0, strategy: 'absolute' })),
   };
 });
-vi.mock('@popperjs/core', () => ({ createPopper }));
+vi.mock('@floating-ui/dom', () => ({
+  autoUpdate,
+  computePosition,
+  flip: vi.fn(),
+  offset: vi.fn(),
+  shift: vi.fn(),
+}));
 
 type Picker = DatePicker;
 
@@ -57,11 +62,15 @@ function highlightedDays(el: Picker): string[] {
   return Array.from(el.shadowRoot!.querySelectorAll('.day[aria-selected="true"]')).map((c) => c.textContent ?? '');
 }
 
-/** Opening awaits a render before Popper runs, so give it a turn after the click. */
+/** Opening awaits a render, then the first placement, so let those settle after the click. */
 async function openCalendar(el: Picker) {
   q<HTMLButtonElement>(el, 'button').click();
+  await settle(el);
+}
+
+async function settle(el: Picker) {
   await el.updateComplete;
-  await Promise.resolve();
+  for (let i = 0; i < 5; i++) await Promise.resolve();
 }
 
 function dayCell(el: Picker, day: number): HTMLElement {
@@ -78,9 +87,9 @@ beforeEach(() => {
 
 afterEach(() => {
   document.body.innerHTML = '';
-  createPopper.mockClear();
-  destroy.mockClear();
-  forceUpdate.mockReset();
+  autoUpdate.mockClear();
+  stopPositioning.mockClear();
+  computePosition.mockClear();
   vi.useRealTimers();
 });
 
@@ -254,52 +263,74 @@ describe('the calendar', () => {
   });
 });
 
-describe('popper lifecycle', () => {
-  it('creates one instance per open against the rendered calendar', async () => {
+describe('positioning lifecycle', () => {
+  it('tracks one calendar per open, the rendered one', async () => {
     const el = await mount();
     await openCalendar(el);
 
-    expect(createPopper).toHaveBeenCalledTimes(1);
-    const [, popperEl] = createPopper.mock.calls[0] as unknown as [Element, Element];
-    expect(popperEl).toBe(el.shadowRoot!.querySelector('.date-picker'));
+    expect(autoUpdate).toHaveBeenCalledTimes(1);
+    const [, floating] = autoUpdate.mock.calls[0];
+    expect(floating).toBe(el.shadowRoot!.querySelector('.date-picker'));
   });
 
-  it('destroys on close, and does not create a new instance when closing', async () => {
+  it('applies the computed position', async () => {
+    computePosition.mockResolvedValueOnce({ x: 12, y: 34, strategy: 'absolute' });
+    const el = await mount();
+    await openCalendar(el);
+
+    const style = q<HTMLElement>(el, '.date-picker').style;
+    expect([style.position, style.left, style.top]).toEqual(['absolute', '12px', '34px']);
+  });
+
+  it('stops tracking on close, and does not start again when closing', async () => {
     const el = await mount();
     await openCalendar(el);
     await openCalendar(el); // second click closes
 
-    expect(createPopper).toHaveBeenCalledTimes(1);
-    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(autoUpdate).toHaveBeenCalledTimes(1);
+    expect(stopPositioning).toHaveBeenCalledTimes(1);
   });
 
-  it('a rapid open-close-open makes only one instance', async () => {
+  it('a rapid open-close-open tracks only once', async () => {
     const el = await mount();
     const button = q<HTMLButtonElement>(el, 'button');
     button.click();
     button.click();
     button.click();
-    await el.updateComplete;
-    await Promise.resolve();
+    await settle(el);
 
-    expect(createPopper).toHaveBeenCalledTimes(1);
+    expect(autoUpdate).toHaveBeenCalledTimes(1);
   });
 
-  it('destroys when the element is removed from the page', async () => {
+  it('stops tracking when the element is removed from the page', async () => {
     const el = await mount();
     await openCalendar(el);
     el.remove();
 
-    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(stopPositioning).toHaveBeenCalledTimes(1);
   });
 
-  it('still opens if Popper throws', async () => {
-    createPopper.mockImplementationOnce(() => { throw new Error('boom'); });
+  it('still opens, focused, if positioning fails', async () => {
+    computePosition.mockRejectedValueOnce(new Error('boom'));
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const el = await mount();
     await openCalendar(el);
 
     expect(el.shadowRoot!.querySelector('.date-picker')).not.toBeNull();
+    expect(focused(el)?.classList.contains('day')).toBe(true);
+    expect(error).toHaveBeenCalled();
+  });
+
+  it('logs, without an unhandled rejection, when a later placement fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const el = await mount();
+    await openCalendar(el);
+    computePosition.mockRejectedValueOnce(new Error('boom'));
+
+    const [, , update] = autoUpdate.mock.calls[0];
+    update();
+    await settle(el);
+
     expect(error).toHaveBeenCalled();
   });
 });
@@ -386,8 +417,7 @@ async function press(el: Picker, key: string, init: KeyboardEventInit = {}) {
   target.dispatchEvent(new KeyboardEvent('keydown', {
     key, bubbles: true, composed: true, cancelable: true, ...init,
   }));
-  await el.updateComplete;
-  await Promise.resolve();
+  await settle(el);
 }
 
 /** "11/24/2026" style read of the focused cell, using the dropdowns for month and year. */
@@ -672,7 +702,7 @@ describe('combobox keys on the input', () => {
     await press(el, 'ArrowDown');
 
     expect(focusedDate(el)).toBe('11/24/2026');
-    expect(createPopper).toHaveBeenCalledTimes(1);
+    expect(autoUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('Escape on the button closes and keeps focus on the button', async () => {
@@ -691,11 +721,14 @@ describe('opening does not jump the page', () => {
   it('positions the calendar before moving focus into it', async () => {
     const el = await mount();
     let focusedWhenPositioned: Element | null | undefined;
-    forceUpdate.mockImplementation(() => { focusedWhenPositioned = focused(el); });
+    computePosition.mockImplementationOnce(async () => {
+      focusedWhenPositioned = focused(el);
+      return { x: 0, y: 0, strategy: 'absolute' };
+    });
 
     await openCalendar(el);
 
-    expect(forceUpdate).toHaveBeenCalledTimes(1);
+    expect(computePosition).toHaveBeenCalled();
     expect(focusedWhenPositioned?.classList.contains('day')).not.toBe(true);
     expect(focused(el)?.classList.contains('day')).toBe(true);
   });
@@ -807,7 +840,7 @@ describe('required and disabled', () => {
     await el.updateComplete;
 
     expect(el.shadowRoot!.querySelector('.date-picker')).toBeNull();
-    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(stopPositioning).toHaveBeenCalledTimes(1);
   });
 
   it('a disabled fieldset disables it too (formDisabledCallback)', async () => {
@@ -948,5 +981,159 @@ describe('styling parts', () => {
     await typeWithoutBlur(el, '11/24/2026');
 
     expect(partsOf(el, 'selected')[0].getAttribute('part')).toBe('day selected today');
+  });
+});
+
+describe('focus returns to what opened the calendar', () => {
+  async function openFromInput(el: Picker) {
+    q<HTMLInputElement>(el, 'input').focus();
+    await press(el, 'ArrowDown');
+  }
+
+  it('Escape after opening from the field goes back to the field', async () => {
+    const el = await mount();
+    await openFromInput(el);
+    expect(focusedDate(el)).toBe('11/24/2026');
+
+    await press(el, 'Escape');
+
+    expect(focused(el)).toBe(q(el, 'input'));
+  });
+
+  it('picking a day after opening from the field goes back to the field', async () => {
+    const el = await mount();
+    await openFromInput(el);
+
+    await press(el, 'Enter');
+
+    expect(el.selectedDate).toBe('11/24/2026');
+    expect(focused(el)).toBe(q(el, 'input'));
+  });
+
+  it('after opening from the button, it goes back to the button', async () => {
+    const el = await mount();
+    await openCalendar(el);
+
+    await press(el, 'Enter');
+
+    expect(focused(el)).toBe(q(el, '.toggle'));
+  });
+});
+
+describe('autocomplete, placeholder and lang', () => {
+  it('passes autocomplete to the field only when set', async () => {
+    const el = await mount();
+    expect(q(el, 'input').hasAttribute('autocomplete')).toBe(false);
+
+    el.autocomplete = 'bday';
+    await el.updateComplete;
+
+    expect(q(el, 'input').getAttribute('autocomplete')).toBe('bday');
+  });
+
+  it('the placeholder comes from strings', async () => {
+    const el = await mount();
+    expect(q<HTMLInputElement>(el, 'input').placeholder).toBe('MM/DD/YYYY');
+
+    el.strings = { placeholder: 'MM/JJ/AAAA' };
+    await el.updateComplete;
+
+    expect(q<HTMLInputElement>(el, 'input').placeholder).toBe('MM/JJ/AAAA');
+  });
+
+  it('marks locale-named text with the locale as lang (WCAG 3.1.2)', async () => {
+    const el = await mount();
+    el.locale = 'fr-FR';
+    await openCalendar(el);
+
+    expect(q(el, '#month').getAttribute('lang')).toBe('fr-FR');
+    expect(q(el, '#calendar-heading').getAttribute('lang')).toBe('fr-FR');
+    expect(q(el, 'thead').getAttribute('lang')).toBe('fr-FR');
+  });
+
+  it('an invalid locale is not used as lang', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const el = await mount();
+    el.locale = 'not a locale';
+    await openCalendar(el);
+
+    expect(q(el, '#month').getAttribute('lang')).toBe('en-US');
+  });
+});
+
+describe('validation API without form support (jsdom)', () => {
+  it('reports valid, and has no form or validity', async () => {
+    const el = await mount();
+    el.required = true;
+    await el.updateComplete;
+
+    expect(el.checkValidity()).toBe(true);
+    expect(el.reportValidity()).toBe(true);
+    expect(el.form).toBeNull();
+    expect(el.validity).toBeNull();
+    expect(el.validationMessage).toBe('');
+    expect(el.willValidate).toBe(false);
+  });
+});
+
+describe('fallback input for when JavaScript does not run', () => {
+  async function mountWithFallback(value = ''): Promise<{ el: Picker; fallback: HTMLInputElement }> {
+    const el = document.createElement('consistent-date-picker') as Picker;
+    const fallback = document.createElement('input');
+    fallback.name = 'when';
+    fallback.defaultValue = value;
+    el.appendChild(fallback);
+    document.body.appendChild(el);
+    await el.updateComplete;
+    return { el, fallback };
+  }
+
+  it("takes the fallback's value as the starting date", async () => {
+    const { el } = await mountWithFallback('4/3/2023');
+
+    expect(el.selectedDate).toBe('04/03/2023');
+    expect(q<HTMLInputElement>(el, 'input').value).toBe('04/03/2023');
+  });
+
+  it('an explicit selectedDate wins over the fallback', async () => {
+    const el = document.createElement('consistent-date-picker') as Picker;
+    el.setAttribute('selecteddate', '07/04/1999');
+    el.innerHTML = '<input name="when" value="04/03/2023">';
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    expect(el.selectedDate).toBe('07/04/1999');
+  });
+
+  it('without form support, the fallback stays enabled and carries the value', async () => {
+    const { el, fallback } = await mountWithFallback();
+
+    await typeAndBlur(el, '4/3/2023');
+    expect(fallback.disabled).toBe(false);
+    expect(fallback.value).toBe('04/03/2023');
+
+    await typeAndBlur(el, '02/30/2024');
+    expect(fallback.value).toBe(''); // invalid text submits nothing, like the picker itself
+  });
+
+  it("form reset goes back to the fallback's default value", async () => {
+    const { el } = await mountWithFallback('04/03/2023');
+    await typeAndBlur(el, '01/01/2020');
+
+    el.formResetCallback();
+    await el.updateComplete;
+
+    expect(el.selectedDate).toBe('04/03/2023');
+  });
+
+  it('with form support, the fallback is disabled so the date is not sent twice', async () => {
+    const internals = { setFormValue: vi.fn(), setValidity: vi.fn(), form: null } as unknown as ElementInternals;
+    const attach = vi.spyOn(HTMLElement.prototype, 'attachInternals').mockReturnValue(internals);
+    try {
+      const { fallback } = await mountWithFallback();
+      expect(fallback.disabled).toBe(true);
+    } finally {
+      attach.mockRestore();
+    }
   });
 });

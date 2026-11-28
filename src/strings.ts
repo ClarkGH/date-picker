@@ -2,6 +2,8 @@
 export interface DatePickerStrings {
   /** Visible format hint under the field. */
   hint: string;
+  /** Placeholder in the empty field. */
+  placeholder: string;
   /** Calendar button name when the field is empty. */
   chooseDate: string;
   /** Calendar button name when a date is set, e.g. "Change date, November 3, 2026". */
@@ -28,6 +30,7 @@ export type DatePickerStringOverrides = Partial<Omit<DatePickerStrings, 'errors'
 
 export const DEFAULT_STRINGS: DatePickerStrings = {
   hint: 'Format: MM/DD/YYYY',
+  placeholder: 'MM/DD/YYYY',
   chooseDate: 'Choose date',
   changeDate: (longDate) => `Change date, ${longDate}`,
   dialog: 'Choose date',

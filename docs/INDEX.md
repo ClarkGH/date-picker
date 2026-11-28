@@ -30,7 +30,7 @@ The native input looks different in every browser and on every OS, and its forma
 ## Navigation
 
 - **[Using the date picker](usage.md)** - Properties, typing, keyboard, forms, styling
-- **[How it works](date-picker.md)** - Rules, state, the Popper lifecycle, decisions
+- **[How it works](date-picker.md)** - Rules, state, the positioning lifecycle, decisions
 - **[Testing](testing.md)** - Commands, coverage, gotchas
 - **[Pitfalls](pitfalls.md)** - Problems most date pickers hit, and what this one does about each
 - **[Changelog](../CHANGELOG.md)** - What's in each release

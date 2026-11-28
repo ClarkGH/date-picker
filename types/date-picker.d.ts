@@ -6,7 +6,7 @@ export type DatePickerChangeEvent = CustomEvent<{
 /**
  * A text input plus a calendar popup (WAI-ARIA APG date picker combobox).
  * Value is MM/DD/YYYY or ''. Form-associated: give it a `name` and it submits with its <form>.
- * Registered by define.ts. How it works and why: docs/date-picker.md
+ * An <input> child is the no-JavaScript fallback. Registered by define.ts. How it works and why: docs/date-picker.md
  *
  * @tagname consistent-date-picker
  * @fires {DatePickerChangeEvent} change - The user changed the date. `event.detail.value` is the new value
@@ -17,7 +17,7 @@ export type DatePickerChangeEvent = CustomEvent<{
  * @cssprop [--consistent-date-picker-radius=0] - Calendar corners
  * @cssprop [--consistent-date-picker-accent=Highlight] - Selected day background
  * @cssprop [--consistent-date-picker-accent-text=HighlightText] - Selected day text
- * @cssprop [--consistent-date-picker-error-color=#b3261e] - Error text and invalid outline. #f2b8b5 in dark mode
+ * @cssprop [--consistent-date-picker-error-color=#b3261e] - Error text and invalid ring. #f2b8b5 on a dark page
  * @csspart label - The text above the field
  * @csspart input - The text field
  * @csspart button - The calendar button
@@ -56,6 +56,20 @@ export declare class DatePicker extends LitElement {
     locale: string;
     /** Replacement UI text. Any subset, including a subset of `errors`. */
     strings: DatePickerStringOverrides;
+    /** Passed to the inner input, like `bday` for a birth date (WCAG 1.3.5). */
+    autocomplete: string;
+    /** The form the picker belongs to, or null. Read-only. */
+    get form(): HTMLFormElement | null;
+    /** Read-only. Null where form association isn't supported. */
+    get validity(): ValidityState | null;
+    /** The error the browser shows when the form is blocked, or ''. Read-only. */
+    get validationMessage(): string;
+    /** Read-only. False when disabled, or where form association isn't supported. */
+    get willValidate(): boolean;
+    /** Like an input's: true when valid. Fires `invalid` when not. */
+    checkValidity(): boolean;
+    /** Like `checkValidity()`, and also shows the browser's error bubble. */
+    reportValidity(): boolean;
     private _viewYear;
     private _viewMonth;
     /** The grid's single tab stop (roving tabindex). */
@@ -72,13 +86,27 @@ export declare class DatePicker extends LitElement {
     private _button;
     private _calendar;
     private _activeCell;
-    private _popper;
+    /** Stops Floating UI's scroll and resize tracking. Set while open. */
+    private _stopPositioning;
+    /** Where focus goes back to when the calendar closes. */
+    private _opener;
     /** Null where form association isn't supported (Safari before 16.4, jsdom). */
     private _internals;
+    /** The light-DOM <input> a page can add for when JavaScript doesn't run. */
+    private _fallback;
     /** Cached because render reads `_locale` several times. */
     private _checkedLocale;
+    private _strings;
     constructor();
+    connectedCallback(): void;
     protected willUpdate(changed: PropertyValues<this>): void;
+    /**
+     * Text typed into the fallback before the script loaded becomes the value. Where the picker
+     * submits itself, the fallback is disabled so the form doesn't send the date twice.
+     */
+    private _adoptFallback;
+    /** Again here, in case the parser hadn't reached the fallback when the picker connected. */
+    protected firstUpdated(): void;
     protected updated(): void;
     disconnectedCallback(): void;
     /** Rule 1: a loose date is stored as MM/DD/YYYY; a non-date is shown but never kept. */
@@ -97,6 +125,8 @@ export declare class DatePicker extends LitElement {
     private _message;
     private _toggle;
     private _open;
+    /** Below the field, 8px away. Flips above only if that fits, and slides sideways to stay on screen. */
+    private _position;
     private _close;
     private _onDocumentPointerDown;
     /**

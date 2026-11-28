@@ -2,7 +2,7 @@
 
 This is for people changing the code. [Using the date picker](usage.md) covers it from the outside.
 
-The core idea: what the field *shows* and the date that's *committed* are two separate things. Typing only changes what's shown. Leaving the field, pressing Enter, or clicking a day commits it. Lit draws everything, and Popper floats the calendar under the field.
+The core idea: what the field *shows* and the date that's *committed* are two separate things. Typing only changes what's shown. Leaving the field, pressing Enter, or clicking a day commits it. Lit draws everything, and Floating UI floats the calendar under the field.
 
 ## Table of Contents
 
@@ -10,7 +10,7 @@ The core idea: what the field *shows* and the date that's *committed* are two se
 - [Rules](#rules)
 - [State](#state)
 - [Typing and committing](#typing-and-committing)
-- [Popper lifecycle](#popper-lifecycle)
+- [Positioning lifecycle](#positioning-lifecycle)
 - [Keyboard and focus](#keyboard-and-focus)
 - [Forms](#forms)
 - [Decisions](#decisions)
@@ -26,6 +26,7 @@ The core idea: what the field *shows* and the date that's *committed* are two se
 | [index.ts](../src/index.ts) | The main entry: exports the class and types, registers nothing |
 | [define.ts](../src/define.ts) | The `/define` entry: registers the tag, safely, if it isn't already taken |
 | [react.ts](../src/react.ts) | The `/react` entry: a React component made with `@lit/react`, which registers the tag on import |
+| [react-fallback.ts](../src/react-fallback.ts) | The fallback input the React wrapper renders inside the tag. Internal, not an entry |
 | [vue.ts](../src/vue.ts) | Types only: tells Vue's template checker what the tag accepts. Becomes `types/vue.d.ts`, the `/vue` entry |
 | [custom-elements-manifest.config.mjs](../custom-elements-manifest.config.mjs) | How `pnpm analyze` builds `custom-elements.json` from the class's JSDoc |
 
@@ -51,7 +52,10 @@ The core idea: what the field *shows* and the date that's *committed* are two se
 | `_focusDay` | The one day in the grid that Tab lands on |
 | `_isOpen` | Whether the calendar is showing |
 | `_formDisabled` | Set by a disabled `<fieldset>`, separate from `disabled` |
-| `_popper` | The live Popper instance, or `null` |
+| `_stopPositioning` | Stops Floating UI's scroll and resize tracking while open, or `null` |
+| `_opener` | `input` or `button`: where focus goes back when the calendar closes |
+| `_fallback` | The page's no-JavaScript `<input>` child, if it has one |
+| `_strings` | `strings` merged with the defaults, rebuilt only when `strings` changes |
 
 When a page sets `selectedDate`, `willUpdate` syncs `_text` and the view to it, cleaning the value up to follow Rule 1. That never fires `change`, because the page made the change itself.
 
@@ -61,28 +65,28 @@ When a page sets `selectedDate`, `willUpdate` syncs `_text` and the view to it, 
 |---|---|
 | Typing | `_text` updates. Once it's a complete, real date, the calendar jumps to it. Nothing commits and no error shows |
 | Blur or Enter | Empty clears the date. Valid text is rewritten as `MM/DD/YYYY` and committed. Invalid text stays, and the error shows |
-| Clicking a day | `formatDate` builds the value, it's committed, and the calendar closes with focus back on the button |
+| Clicking a day | `formatDate` builds the value, it's committed, and the calendar closes with focus back on whatever opened it |
 
 Validation waits for blur because half-typed text like `04/0` is never valid, and an error flashing mid-typing is noise. Native inputs wait too.
 
 `formatDate` writes exactly what `parseDate` reads. The first version wrote `4/3/2023`, which the blur check then rejected. See [Pitfalls: output that fails your own input](pitfalls.md#output-that-fails-your-own-input).
 
-## Popper lifecycle
+## Positioning lifecycle
 
 ```text
 open  -> _isOpen = true, listen for outside clicks -> wait for the render
-      -> showPopover -> createPopper -> forceUpdate -> focus a day
-close -> popper.destroy(), stop listening -> _isOpen = false -> Lit removes the calendar
+      -> showPopover -> autoUpdate -> await the first computePosition -> focus a day
+close -> stop autoUpdate, stop listening -> _isOpen = false -> Lit removes the calendar
 ```
 
 The calendar closes on: the button, Escape, picking a day, clicking outside, focus leaving the component, or the component leaving the page.
 
-- **Wait for the render.** Setting `_isOpen` only schedules a render. Calling Popper right away hands it `null`, which is what the first version did.
-- **Re-check after waiting.** A fast open-close-open can resume the first open late. `_open` stops if it's closed again or a Popper already exists.
-- **Destroy on every close.** Each Popper listens for scroll and resize. A missed `destroy()` leaks those listeners on every open. The outside-click listener follows the same rule.
-- **Position before focusing.** Popper's first placement is async. Focusing before it lands scrolls the page to a temporary spot, so `forceUpdate()` places it first.
+- **Wait for the render.** Setting `_isOpen` only schedules a render. Positioning right away hands the library `null`, which is what the first version did.
+- **Re-check after waiting.** A fast open-close-open can resume the first open late. `_open` stops if it's closed again or tracking already started.
+- **Stop on every close.** `autoUpdate` listens for scroll and resize. Not calling its cleanup leaks those listeners on every open. The outside-click listener follows the same rule.
+- **Position before focusing.** Placement is async. Focusing before it lands scrolls the page to a temporary spot, so `_open` waits for the first placement.
 - **The top layer.** `popover="manual"` and `showPopover()` lift the calendar above the whole page, so no `overflow: hidden` parent can clip it and no `z-index` can cover it. "Manual" skips the browser's own close-on-Escape and close-on-outside-click, because the picker does its own.
-- **Failures aren't fatal.** If Popper throws, the error is logged and the calendar shows unpositioned, below the field.
+- **Failures aren't fatal.** If placement fails, the error is logged and the calendar shows unpositioned, below the field.
 
 ## Keyboard and focus
 
@@ -95,7 +99,7 @@ The key list is in [Using: Keyboard](usage.md#keyboard).
 | After | Focus goes to | Why |
 |---|---|---|
 | Opening | The field's date, else today | Start where the user is |
-| Picking, or Escape in the calendar | The button | It opened the calendar. Otherwise focus falls to `<body>` and keyboard users lose their place |
+| Picking, or Escape in the calendar | The field or button that opened it | Otherwise focus falls to `<body>` and keyboard users lose their place. Going to the button after opening from the field moved them somewhere they hadn't been |
 | Clicking outside, or tabbing out | Wherever the user went | They chose to leave |
 | Switching windows | Nowhere; the calendar stays open | The browser reports this as focus moving to nothing (`relatedTarget` is `null`), and closing would surprise someone who comes back |
 
@@ -114,7 +118,13 @@ The element is **form-associated**: `ElementInternals` lets it join a `<form>`, 
 | Disabled | `disabled`, or `formDisabledCallback` from a `<fieldset>`. Disabled fields don't validate |
 | Restore | `formStateRestoreCallback` puts the value back on back/forward navigation |
 
-Without `ElementInternals` (Safari before 16.4, jsdom), the picker works but isn't part of the form.
+Without `ElementInternals` (Safari before 16.4, jsdom), the picker works but isn't part of the form, unless the page added a fallback input.
+
+**The fallback input.** An `<input>` child is the page's no-JavaScript field. The shadow root has no `<slot>`, so once the picker runs, the child isn't drawn. It's still in the form, though, so `_adoptFallback` takes its value and disables it, so the date isn't sent twice. Where `ElementInternals` is missing, it stays enabled and `_syncForm` writes the value into it instead. Where it isn't missing, `_syncForm` disables it again on every update, because a framework that renders the fallback can turn it back on: React does, when `disabled` goes from true to false.
+
+**The React wrapper renders a fallback** when the picker has a `name` and no children ([react-fallback.ts](../src/react-fallback.ts)). It's what makes a server-rendered form work without JavaScript, since the server can't draw the picker. The input has `suppressHydrationWarning`, because the picker can disable it before React hydrates. It's looked for on connect and again after the first render, in case the parser hadn't reached the child yet. Reset goes back to the child's `defaultValue` when there's no `selecteddate` attribute.
+
+`checkValidity()`, `reportValidity()`, `validity`, `validationMessage`, `willValidate` and `form` pass through to `ElementInternals`, like an input's. Without it, they say "valid" and `null`.
 
 ## Decisions
 
@@ -155,6 +165,11 @@ Choices that might look odd, and why.
 | No Tab trap | Traps are for modal dialogs. Leaving the component closes the calendar instead |
 | A two-tone focus ring | One color vanished on the selected day, which is where focus lands (WCAG 2.4.7) |
 | Error colors measured, plus an override | `red` measured 4.0:1, below the 4.5:1 minimum (WCAG 1.4.3). The page's background is unknown, so `--consistent-date-picker-error-color` lets it adjust |
+| Error color from `light-dark()`, not `prefers-color-scheme` | The OS theme isn't the page's. A light page on a dark-mode OS got pink error text on white, about 1.9:1. `light-dark()` follows the page's `color-scheme`, like `Canvas` does |
+| The invalid outline only shows while unfocused | Both were outlines, so focusing an invalid field looked like nothing happened (WCAG 2.4.7). A `box-shadow` ring would keep both, but WebKit drops box shadows on text inputs |
+| `lang` on the month names, weekday names and heading | They follow `locale`, so a French month in an English page needs `lang` or a screen reader says it with an English voice (WCAG 3.1.2). The dialog's labels come from `strings`, so they don't get it |
+| Logical CSS (`inset-inline-end`, `text-align: start`) | Right to left, `right: 0` put the button over the start of the typed text. In the grid, Left and Right swap too, since the week runs right to left |
+| An `autocomplete` property | For a birth date, `bday` lets the browser fill it in (WCAG 1.3.5) |
 | Sizes that shrink | At a 320px viewport (400% zoom) it fits without sideways scrolling (WCAG 1.4.10) |
 | `min-height` on the field | Keeps the button above the 24×24 minimum target (WCAG 2.5.8) |
 
@@ -173,21 +188,22 @@ Choices that might look odd, and why.
 | System colors (`Canvas`, `Highlight`) as defaults | They follow light and dark mode without a palette |
 | The host is as wide as the field | The calendar floats, so the page can align the picker like any input |
 | TypeScript 6, not 7 | 7 is the native compiler rewrite. Tools this project will need, like `vue-tsc`, build on the JavaScript compiler's API |
-| Lit and Popper left out of the bundle | An app that already has them would ship them twice. 45.6 KB became 21.9 KB, and 19.6 KB after the Vite 8 upgrade |
-| Lit is a peer dependency, Popper a normal one | Two copies of Lit on a page cause warnings and wasted bytes, so the app supplies Lit. Apps rarely have Popper already |
+| Lit and Floating UI left out of the bundle | An app that already has them would ship them twice. 45.6 KB became 21.9 KB, and 19.6 KB after the Vite 8 upgrade |
+| Lit is a peer dependency, Floating UI a normal one | Two copies of Lit on a page cause warnings and wasted bytes, so the app supplies Lit. Floating UI is small, and an app that has it already dedupes it |
+| Floating UI, not Popper | Popper 2 is in maintenance mode, and Floating UI is its successor. It handles the top layer itself, so WebKit's wrong `offsetParent` there needs no workaround, and it's about half the size (4.0 KB vs 7.4 KB gzipped) |
+| `flip` with `fallbackStrategy: 'initialPlacement'` | Flip above the field only if it fits there. Otherwise stay below, where the page can scroll to it. The default picks whichever side overflows less, which can open a tall calendar off the top of the page |
 | The tag is the package name, `consistent-date-picker` | A bare `date-picker` would clash with other libraries. Matching the package name tells you where the tag comes from |
 | CSS properties use the full tag name | `--date-picker-accent` could be picked up from styles meant for another date picker |
 | A React wrapper, from `@lit/react` | React 18 sets props as attributes and can't listen for custom events. The wrapper sets properties and maps events. It's Lit's own adapter, so it follows Lit |
 | The wrapper's event is `onDateChange`, not `onChange` | React treats `onChange` as its own change handler and passes its own event object. A new name gets the real event, with `detail` |
 | The wrapper registers the tag on import | React users import one thing. It goes through the same guarded `define` |
 | `@lit/react` is a normal dependency, not a peer | It's small and has no dependencies, and only the `/react` entry imports it, so other apps never bundle it. As a peer, every React user would need a second install step |
-| An `offsetParent` override while the calendar is in the top layer | There, the calendar is positioned against the page. Chromium and Firefox report `null`, but WebKit reports the nearest positioned ancestor, so Popper placed the calendar wrongly inside any `position: relative` container. `strategy: 'fixed'` also fixed WebKit, but slid a tall calendar over the field |
 | `text-align: start` on the host | A parent with `text-align: center` would otherwise center the label, hint and error |
 | `react` is an optional peer dependency | Only the `/react` entry uses it, so Lit and Vue apps never install it |
 | Vue types through `GlobalComponents`, as a types-only entry | It's how Vue learns about globally available tags. Types only, because Vue needs no runtime help, just the `isCustomElement` setting |
 | The Vue props type is built from the class | `Pick<DatePicker, ...>` means a renamed property breaks the Vue types at compile time, not silently |
 | `@change` is typed through an `onChange` prop | Vue checks `@change` against `onChange`, so that's where the event's type goes |
-| No server-side rendering of the picker itself | Lit can render shadow DOM on the server (`@lit-labs/ssr`), but Popper and `ElementInternals` only exist in browsers. Importing is safe, which is what servers need |
+| No server-side rendering of the picker itself | Lit can render shadow DOM on the server (`@lit-labs/ssr`), but Floating UI and `ElementInternals` only exist in browsers. Importing is safe, which is what servers need |
 | Server safety relies on Lit's Node build | Lit's `node` export supplies a stand-in `customElements` and `HTMLElement`, so importing on a server doesn't throw. The `node` example app fails if that ever stops |
 | Registering is a separate import (`/define`) | Importing the class shouldn't have side effects. It lets apps pick their own tag, and keeps server rendering from touching `customElements` |
 | `define` checks before registering | Registering a tag twice throws, which would crash a page that loads two copies. It warns instead |

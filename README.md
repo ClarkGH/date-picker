@@ -26,16 +26,22 @@ import 'consistent-date-picker/define';
 
 ```html
 <form>
-  <consistent-date-picker name="start" label="Start date" required></consistent-date-picker>
+  <consistent-date-picker name="start" label="Start date" required>
+    <label>Start date (MM/DD/YYYY) <input name="start" required></label>
+  </consistent-date-picker>
 </form>
 ```
+
+The `<input>` inside is the field people get when JavaScript is off, still loading, or blocked, so the form still sends a date. Once the picker runs, it takes the input's value and hides it. The tag works without it, but then the form sends nothing until the script runs. See [Without JavaScript](docs/usage.md#without-javascript).
 
 **Without a bundler**, load it from a CDN that resolves its imports, like esm.sh:
 
 ```html
-<script type="module" src="https://esm.sh/consistent-date-picker@1/define"></script>
+<script type="module" src="https://esm.sh/consistent-date-picker@1.0.0/define"></script>
 <consistent-date-picker name="start" label="Start date"></consistent-date-picker>
 ```
+
+Pin the exact version, as above, so a new release can't change your page without you. For full control over what runs, bundle it or serve the files yourself.
 
 It submits under its `name`, blocks the form when it's empty and `required`, and fires `change` with `event.detail.value` (always `MM/DD/YYYY`, or `''`).
 
@@ -55,12 +61,12 @@ vue({ template: { compilerOptions: { isCustomElement: (tag) => tag === 'consiste
 <consistent-date-picker :selectedDate="start" @change="(e) => (start = e.detail.value)" />
 ```
 
-**React 18 or 19.** Use the wrapper, which also registers the tag:
+**React 18 or 19.** Use the wrapper, which also registers the tag. Give it a `name` and it renders the fallback input for you:
 
 ```jsx
 import { DatePicker } from 'consistent-date-picker/react';
 
-<DatePicker selectedDate={start} onDateChange={(e) => setStart(e.detail.value)} />
+<DatePicker name="start" label="Start date" selectedDate={start} onDateChange={(e) => setStart(e.detail.value)} />
 ```
 
 **Styling.** Use custom properties for colors and sizes, and `::part()` for anything else:
@@ -84,13 +90,13 @@ consistent-date-picker::part(day selected) {
 
 Older browsers still get a working picker, with two gaps:
 - **Without the popover API**, the calendar opens in place. An `overflow: hidden` parent can clip it.
-- **Without form-associated custom elements** (Safari before 16.4), the picker isn't sent with its form.
+- **Without form-associated custom elements** (Safari before 16.4), the picker isn't sent with its form, unless you add a [fallback input](docs/usage.md#without-javascript).
 
 The browser tests pass in Chromium, Firefox and WebKit (Safari's engine), and the example apps were checked by hand in each framework.
 
 ## Docs
 
-- **[Using the date picker](docs/usage.md)**: every property, what people can type, the keyboard, forms, styling, server rendering (Next.js, Nuxt, Astro), and TypeScript and Vue types
+- **[Using the date picker](docs/usage.md)**: every property, what people can type, the keyboard, forms, styling, working without JavaScript, server rendering (Next.js, Nuxt, Astro), and TypeScript and Vue types
 - **[How it works](docs/date-picker.md)**: for people changing the code
 - **[Pitfalls](docs/pitfalls.md)**: the problems most hand-built date pickers run into
 - **[Changelog](CHANGELOG.md)**
@@ -109,7 +115,7 @@ For working on the picker itself.
 1. Typescript
 2. HTML 5 Web Components and Lit
 3. CSS
-4. Popper - Calendar positioning
+4. Floating UI - Calendar positioning
 5. Vitest + jsdom - Unit and component tests
 6. Playwright + axe - Browser, accessibility, and form tests
 7. [Documentation Overview](docs/INDEX.md)

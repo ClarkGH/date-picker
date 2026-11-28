@@ -2,7 +2,7 @@ import { LitElement, PropertyValues, css, html, nothing } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { guard } from 'lit/directives/guard.js';
 import { live } from 'lit/directives/live.js';
-import { createPopper, Instance } from '@popperjs/core';
+import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
 import {
   CalendarDate,
   DateValidation,
@@ -22,7 +22,7 @@ import {
   weekdayNames,
   yearRange,
 } from './date-utils.js';
-import { DatePickerStringOverrides, resolveStrings } from './strings.js';
+import { DatePickerStringOverrides, DatePickerStrings, resolveStrings } from './strings.js';
 
 /** Years either side of today in the dropdown. Wider lists are slow for screen readers ("1 of 1001"). */
 const YEAR_SPAN = 100;
@@ -33,10 +33,14 @@ type FieldProblem = Exclude<DateValidation, { ok: true }> | { ok: false; problem
 
 export type DatePickerChangeEvent = CustomEvent<{ value: string }>;
 
+function logPositionError(err: unknown) {
+  console.error('consistent-date-picker: could not position calendar', err);
+}
+
 /**
  * A text input plus a calendar popup (WAI-ARIA APG date picker combobox).
  * Value is MM/DD/YYYY or ''. Form-associated: give it a `name` and it submits with its <form>.
- * Registered by define.ts. How it works and why: docs/date-picker.md
+ * An <input> child is the no-JavaScript fallback. Registered by define.ts. How it works and why: docs/date-picker.md
  *
  * @tagname consistent-date-picker
  * @fires {DatePickerChangeEvent} change - The user changed the date. `event.detail.value` is the new value
@@ -47,7 +51,7 @@ export type DatePickerChangeEvent = CustomEvent<{ value: string }>;
  * @cssprop [--consistent-date-picker-radius=0] - Calendar corners
  * @cssprop [--consistent-date-picker-accent=Highlight] - Selected day background
  * @cssprop [--consistent-date-picker-accent-text=HighlightText] - Selected day text
- * @cssprop [--consistent-date-picker-error-color=#b3261e] - Error text and invalid outline. #f2b8b5 in dark mode
+ * @cssprop [--consistent-date-picker-error-color=#b3261e] - Error text and invalid ring. #f2b8b5 on a dark page
  * @csspart label - The text above the field
  * @csspart input - The text field
  * @csspart button - The calendar button
@@ -105,8 +109,42 @@ export class DatePicker extends LitElement {
   @property({ attribute: false })
   strings: DatePickerStringOverrides = {};
 
-  @state() private _viewYear = new Date().getFullYear();
-  @state() private _viewMonth = new Date().getMonth() + 1;
+  /** Passed to the inner input, like `bday` for a birth date (WCAG 1.3.5). */
+  @property({ type: String })
+  autocomplete = '';
+
+  /** The form the picker belongs to, or null. Read-only. */
+  get form(): HTMLFormElement | null {
+    return this._internals?.form ?? null;
+  }
+
+  /** Read-only. Null where form association isn't supported. */
+  get validity(): ValidityState | null {
+    return this._internals?.validity ?? null;
+  }
+
+  /** The error the browser shows when the form is blocked, or ''. Read-only. */
+  get validationMessage(): string {
+    return this._internals?.validationMessage ?? '';
+  }
+
+  /** Read-only. False when disabled, or where form association isn't supported. */
+  get willValidate(): boolean {
+    return this._internals?.willValidate ?? false;
+  }
+
+  /** Like an input's: true when valid. Fires `invalid` when not. */
+  checkValidity(): boolean {
+    return this._internals?.checkValidity() ?? true;
+  }
+
+  /** Like `checkValidity()`, and also shows the browser's error bubble. */
+  reportValidity(): boolean {
+    return this._internals?.reportValidity() ?? true;
+  }
+
+  @state() private _viewYear = today().year;
+  @state() private _viewMonth = today().month;
   /** The grid's single tab stop (roving tabindex). */
   @state() private _focusDay = 1;
   /** What the input shows. Differs from selectedDate while the text is invalid. */
@@ -123,13 +161,22 @@ export class DatePicker extends LitElement {
   @query('.date-picker') private _calendar!: HTMLElement | null;
   @query('td[tabindex="0"]') private _activeCell!: HTMLElement | null;
 
-  private _popper: Instance | null = null;
+  /** Stops Floating UI's scroll and resize tracking. Set while open. */
+  private _stopPositioning: (() => void) | null = null;
+
+  /** Where focus goes back to when the calendar closes. */
+  private _opener: 'input' | 'button' = 'button';
 
   /** Null where form association isn't supported (Safari before 16.4, jsdom). */
   private _internals: ElementInternals | null;
 
+  /** The light-DOM <input> a page can add for when JavaScript doesn't run. */
+  private _fallback: HTMLInputElement | null = null;
+
   /** Cached because render reads `_locale` several times. */
   private _checkedLocale: { tag: string; resolved: string } | null = null;
+
+  private _strings: DatePickerStrings = resolveStrings();
 
   constructor() {
     super();
@@ -138,9 +185,32 @@ export class DatePicker extends LitElement {
     this._internals = internals && typeof internals.setFormValue === 'function' ? internals : null;
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    this._adoptFallback();
+  }
+
   protected willUpdate(changed: PropertyValues<this>) {
+    if (changed.has('strings')) this._strings = resolveStrings(this.strings);
     if (changed.has('selectedDate')) this._syncFromValue(this.selectedDate);
     if (this._isDisabled && this._isOpen) this._close();
+  }
+
+  /**
+   * Text typed into the fallback before the script loaded becomes the value. Where the picker
+   * submits itself, the fallback is disabled so the form doesn't send the date twice.
+   */
+  private _adoptFallback() {
+    const fallback = this.querySelector('input');
+    if (!fallback || fallback === this._fallback) return;
+    this._fallback = fallback;
+    if (!this.selectedDate && fallback.value) this.selectedDate = fallback.value;
+    if (this._internals) fallback.disabled = true;
+  }
+
+  /** Again here, in case the parser hadn't reached the fallback when the picker connected. */
+  protected firstUpdated() {
+    this._adoptFallback();
   }
 
   protected updated() {
@@ -178,12 +248,19 @@ export class DatePicker extends LitElement {
   }
 
   private _syncForm() {
-    const internals = this._internals;
-    if (!internals) return;
-
     const problem = this._currentProblem();
     // Text that isn't a date submits '', like a native date input, not the last valid date
-    internals.setFormValue(problem ? '' : this.selectedDate);
+    const formValue = problem ? '' : this.selectedDate;
+    const internals = this._internals;
+    if (!internals) {
+      // The fallback stays enabled, so it carries the value instead
+      if (this._fallback) this._fallback.value = formValue;
+      return;
+    }
+
+    // Again on every update: a framework that renders the fallback (the React wrapper) can re-enable it
+    if (this._fallback) this._fallback.disabled = true;
+    internals.setFormValue(formValue);
     if (this._isDisabled || !problem || !this._input) {
       internals.setValidity({});
     } else {
@@ -194,7 +271,7 @@ export class DatePicker extends LitElement {
 
   /** @internal The `selecteddate` attribute is the default value, like `value` on a native input. */
   formResetCallback() {
-    this.selectedDate = this.getAttribute('selecteddate') ?? '';
+    this.selectedDate = this.getAttribute('selecteddate') ?? this._fallback?.defaultValue ?? '';
     // Also runs when the value didn't change, to clear any typed text
     this._syncFromValue(this.selectedDate);
     this._shownProblem = null;
@@ -227,7 +304,7 @@ export class DatePicker extends LitElement {
   }
 
   private _message(problem: FieldProblem): string {
-    const { errors } = resolveStrings(this.strings);
+    const { errors } = this._strings;
     switch (problem.problem) {
       case 'required': return errors.required;
       case 'two-digit-year': return errors.twoDigitYear;
@@ -246,13 +323,14 @@ export class DatePicker extends LitElement {
     if (this._isOpen) {
       this._close();
     } else {
-      void this._open();
+      void this._open('button');
     }
   }
 
-  private async _open() {
+  private async _open(opener: 'input' | 'button') {
     if (this._isOpen || this._isDisabled) return;
 
+    this._opener = opener;
     this._showDate(parseDate(this._text) ?? today());
     this._isOpen = true;
     document.addEventListener('pointerdown', this._onDocumentPointerDown);
@@ -260,37 +338,41 @@ export class DatePicker extends LitElement {
     await this.updateComplete;
 
     // Closed, or opened twice, while waiting for the render
-    if (!this._isOpen || this._popper || !this._anchor || !this._calendar) return;
+    const anchor = this._anchor;
+    const calendar = this._calendar;
+    if (!this._isOpen || this._stopPositioning || !anchor || !calendar) return;
 
     try {
       // The top layer escapes overflow clipping and z-index. Without the popover API it's in normal flow
-      if (typeof this._calendar.showPopover === 'function') {
-        this._calendar.showPopover();
-        // In the top layer the calendar is positioned against the page, so its offsetParent is really
-        // null, as Chromium and Firefox report. WebKit reports the nearest positioned ancestor instead,
-        // and Popper, which measures from offsetParent, would place the calendar wrongly
-        Object.defineProperty(this._calendar, 'offsetParent', { get: () => null, configurable: true });
-      }
-      this._popper = createPopper(this._anchor, this._calendar, {
-        placement: 'bottom',
-        modifiers: [{ name: 'offset', options: { offset: [0, 8] } }],
+      if (typeof calendar.showPopover === 'function') calendar.showPopover();
+      this._stopPositioning = autoUpdate(anchor, calendar, () => {
+        this._position(anchor, calendar).catch(logPositionError);
       });
-      // Popper positions async. Focusing first would scroll the page to the calendar's temporary spot
-      this._popper.forceUpdate();
+      // Focusing before the first placement would scroll the page to the calendar's temporary spot
+      await this._position(anchor, calendar);
     } catch (err) {
       // Unpositioned, the calendar still works in normal flow below the input
-      console.error('consistent-date-picker: could not position calendar', err);
+      logPositionError(err);
     }
 
-    this._activeCell?.focus();
+    if (this._isOpen) this._activeCell?.focus();
+  }
+
+  /** Below the field, 8px away. Flips above only if that fits, and slides sideways to stay on screen. */
+  private async _position(anchor: HTMLElement, calendar: HTMLElement) {
+    const { x, y, strategy } = await computePosition(anchor, calendar, {
+      placement: 'bottom',
+      middleware: [offset(8), flip({ fallbackStrategy: 'initialPlacement' }), shift()],
+    });
+    Object.assign(calendar.style, { position: strategy, left: `${x}px`, top: `${y}px` });
   }
 
   private _close({ returnFocus = false } = {}) {
-    this._popper?.destroy();
-    this._popper = null;
+    this._stopPositioning?.();
+    this._stopPositioning = null;
     document.removeEventListener('pointerdown', this._onDocumentPointerDown);
     this._isOpen = false;
-    if (returnFocus) this._button?.focus();
+    if (returnFocus) (this._opener === 'input' ? this._input : this._button)?.focus();
   }
 
   private _onDocumentPointerDown = (e: Event) => {
@@ -400,7 +482,7 @@ export class DatePicker extends LitElement {
       if (this._isOpen) {
         this._activeCell?.focus();
       } else {
-        void this._open();
+        void this._open(e.target === input ? 'input' : 'button');
       }
     } else if (e.key === 'Escape' && this._isOpen) {
       e.preventDefault();
@@ -418,10 +500,12 @@ export class DatePicker extends LitElement {
   private _onGridKeydown(e: KeyboardEvent) {
     const from: CalendarDate = { year: this._viewYear, month: this._viewMonth, day: this._focusDay };
     let to: CalendarDate;
+    // Right to left, the week runs right to left too, so Left is the next day
+    const forward = getComputedStyle(this).direction === 'rtl' ? -1 : 1;
 
     switch (e.key) {
-      case 'ArrowLeft': to = addDays(from, -1); break;
-      case 'ArrowRight': to = addDays(from, 1); break;
+      case 'ArrowLeft': to = addDays(from, -forward); break;
+      case 'ArrowRight': to = addDays(from, forward); break;
       case 'ArrowUp': to = addDays(from, -7); break;
       case 'ArrowDown': to = addDays(from, 7); break;
       case 'Home': to = addDays(from, -dayOfWeek(from)); break;
@@ -443,7 +527,7 @@ export class DatePicker extends LitElement {
 
   /** Stretches past ±YEAR_SPAN to include a typed year outside it. */
   private _renderYearOptions() {
-    const thisYear = new Date().getFullYear();
+    const thisYear = today().year;
     const years = yearRange(
       Math.min(thisYear - YEAR_SPAN, this._viewYear),
       Math.max(thisYear + YEAR_SPAN, this._viewYear),
@@ -470,7 +554,7 @@ export class DatePicker extends LitElement {
   }
 
   private _renderCalendar() {
-    const strings = resolveStrings(this.strings);
+    const strings = this._strings;
     const locale = this._locale;
     const months = monthNames(locale);
     const shortDays = weekdayNames(locale, 'short');
@@ -494,7 +578,7 @@ export class DatePicker extends LitElement {
         @keydown=${this._onCalendarKeydown}
       >
         <div class="month-year__picker" part="header">
-          <select id="month" part="month" aria-label=${strings.month} @change=${this._onMonthChange}>
+          <select id="month" part="month" lang=${locale} aria-label=${strings.month} @change=${this._onMonthChange}>
             ${months.map(
               (name, i) => html`<option value=${i + 1} .selected=${i + 1 === this._viewMonth}>${name}</option>`,
             )}
@@ -503,11 +587,11 @@ export class DatePicker extends LitElement {
             ${guard([this._viewYear], () => this._renderYearOptions())}
           </select>
         </div>
-        <div id="calendar-heading" class="sr-only" aria-live="polite">
+        <div id="calendar-heading" class="sr-only" lang=${locale} aria-live="polite">
           ${months[this._viewMonth - 1]} ${this._viewYear}
         </div>
         <table part="grid" role="grid" aria-labelledby="calendar-heading" @keydown=${this._onGridKeydown}>
-          <thead>
+          <thead lang=${locale}>
             <tr>
               ${shortDays.map((name, i) => html`<th part="weekday" scope="col" abbr=${longDays[i]}>${name}</th>`)}
             </tr>
@@ -525,7 +609,7 @@ export class DatePicker extends LitElement {
   }
 
   render() {
-    const strings = resolveStrings(this.strings);
+    const strings = this._strings;
     const selected = parseDate(this.selectedDate);
     const buttonLabel = selected
       ? strings.changeDate(formatLongDate(selected, this._locale))
@@ -540,7 +624,8 @@ export class DatePicker extends LitElement {
           part="input"
           type="text"
           role="combobox"
-          placeholder="MM/DD/YYYY"
+          placeholder=${strings.placeholder}
+          autocomplete=${this.autocomplete || nothing}
           ?disabled=${disabled}
           ?required=${this.required}
           aria-haspopup="dialog"
@@ -576,8 +661,11 @@ export class DatePicker extends LitElement {
   }
 
   static styles = css`
-    /* Error colors: 6.5:1 on white, 9.1:1 on #242424 (WCAG 1.4.3 needs 4.5:1) */
-    /* text-align: start, so a centered parent doesn't center the label, hint and error */
+    /*
+     * Error colors: 6.5:1 on white, 9.1:1 on #242424 (WCAG 1.4.3 needs 4.5:1). light-dark() follows
+     * the page's color-scheme, like Canvas does. Older browsers fall back to the OS theme.
+     * text-align: start, so a centered parent doesn't center the label, hint and error.
+     */
     :host {
       --_error: var(--consistent-date-picker-error-color, #b3261e);
       text-align: start;
@@ -587,9 +675,17 @@ export class DatePicker extends LitElement {
       max-width: 280px;
     }
 
-    @media (prefers-color-scheme: dark) {
+    @supports (color: light-dark(#000, #fff)) {
       :host {
-        --_error: var(--consistent-date-picker-error-color, #f2b8b5);
+        --_error: var(--consistent-date-picker-error-color, light-dark(#b3261e, #f2b8b5));
+      }
+    }
+
+    @supports not (color: light-dark(#000, #fff)) {
+      @media (prefers-color-scheme: dark) {
+        :host {
+          --_error: var(--consistent-date-picker-error-color, #f2b8b5);
+        }
       }
     }
 
@@ -610,10 +706,14 @@ export class DatePicker extends LitElement {
       min-width: 0;
       min-height: 2rem;
       box-sizing: border-box;
-      padding-right: 32px;
+      padding-inline-end: 32px;
     }
 
-    input[aria-invalid='true'] {
+    /*
+     * Only while unfocused: on focus the browser's focus ring replaces it, or the two would look
+     * the same (WCAG 2.4.7). Not a box-shadow, which WebKit drops on text inputs.
+     */
+    input[aria-invalid='true']:not(:focus-visible) {
       outline: 2px solid var(--_error);
     }
 
@@ -622,9 +722,8 @@ export class DatePicker extends LitElement {
       border: none;
       padding: 4px;
       position: absolute;
-      top: 0;
-      right: 0;
-      bottom: 0;
+      inset-block: 0;
+      inset-inline-end: 0;
       width: 32px;
       color: inherit;
       cursor: pointer;
@@ -660,7 +759,7 @@ export class DatePicker extends LitElement {
 
     /*
      * rem, min() and max-height keep it usable at large text and 400% zoom (WCAG 1.4.4, 1.4.10).
-     * inset and margin undo the popover's centering so Popper's position applies.
+     * inset and margin undo the popover's centering so Floating UI's position applies.
      */
     .date-picker {
       inset: auto;
@@ -698,7 +797,7 @@ export class DatePicker extends LitElement {
     td {
       border: 1px solid var(--consistent-date-picker-border-color, currentColor);
       padding: clamp(2px, 1vw, 10px);
-      text-align: left;
+      text-align: start;
       vertical-align: top;
     }
 

@@ -233,7 +233,7 @@ test.describe('layout', () => {
   });
 
   test('opening positions the calendar before focusing it (no jump toward the page top)', async ({ page }) => {
-    // Focusing before Popper positions it scrolled the page up to a temporary spot.
+    // Focusing before the calendar is positioned scrolled the page up to a temporary spot.
     // Scrolling down to the focused day is fine (the calendar is taller than the viewport)
     await page.goto('/e2e/fixture.html');
     const input = picker(page, 'far').locator('input');
@@ -247,7 +247,7 @@ test.describe('layout', () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(before);
     const field = (await picker(page, 'far').locator('.input-container').boundingBox())!;
     const calendar = (await picker(page, 'far').locator('.date-picker').boundingBox())!;
-    // Popper placed it directly below the field, 8px offset
+    // Directly below the field, 8px offset
     expect(Math.abs(calendar.y - (field.y + field.height) - 8)).toBeLessThan(2);
     await expect(cell).toBeInViewport();
   });
@@ -278,7 +278,27 @@ test.describe('focus', () => {
     await page.keyboard.press('Enter');
 
     await expect(page.locator('consistent-date-picker input')).toHaveValue('12/25/2026');
-    await expect(page.locator('consistent-date-picker .toggle')).toBeFocused();
+    // Opened from the field, so focus goes back to the field
+    await expect(page.locator('consistent-date-picker input')).toBeFocused();
+  });
+
+  test('an invalid field still shows a focus ring (WCAG 2.4.7)', async ({ page }) => {
+    await page.goto('/');
+    const input = page.locator('consistent-date-picker input');
+    await input.fill('02/30/2024');
+    await input.blur();
+    const ring = () => input.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return `${s.outlineStyle} ${s.outlineColor}`;
+    });
+
+    const blurred = await ring();
+    expect(blurred).toMatch(/^solid /);
+
+    await input.focus();
+    const focusedRing = await ring();
+    expect(focusedRing).not.toBe(blurred);
+    expect(focusedRing).not.toMatch(/^none/);
   });
 });
 
@@ -358,5 +378,105 @@ test.describe('forms', () => {
 
     await expect(picker(page, 'grouped').locator('input')).toBeDisabled();
     await expect(picker(page, 'grouped').locator('.toggle')).toBeDisabled();
+  });
+});
+
+test.describe('page color scheme', () => {
+  test.use({ colorScheme: 'dark' });
+
+  test('on a light-only page, the error stays dark red even when the OS is dark', async ({ page }) => {
+    await page.goto('/');
+    await page.evaluate(() => {
+      document.documentElement.style.colorScheme = 'light';
+      document.documentElement.style.backgroundColor = 'white';
+      document.documentElement.style.color = 'black';
+    });
+    const input = page.locator('consistent-date-picker input');
+    await input.fill('02/30/2024');
+    await input.blur();
+
+    await expect(page.locator('consistent-date-picker .error')).toHaveCSS('color', 'rgb(179, 38, 30)');
+    await axe(page);
+  });
+
+  test('on a dark page, the error is light', async ({ page }) => {
+    await page.goto('/');
+    const input = page.locator('consistent-date-picker input');
+    await input.fill('02/30/2024');
+    await input.blur();
+
+    await expect(page.locator('consistent-date-picker .error')).toHaveCSS('color', 'rgb(242, 184, 181)');
+  });
+});
+
+test.describe('right to left', () => {
+  test('the button sits at the start of the text, on the left', async ({ page }) => {
+    await page.goto('/e2e/fixture.html');
+    const field = (await picker(page, 'rtl').locator('input').boundingBox())!;
+    const button = (await picker(page, 'rtl').locator('.toggle').boundingBox())!;
+
+    expect(Math.abs(button.x - field.x)).toBeLessThan(2);
+  });
+
+  test('Left moves to the next day, Right to the previous', async ({ page }) => {
+    await page.goto('/e2e/fixture.html');
+    const input = picker(page, 'rtl').locator('input');
+    await input.scrollIntoViewIfNeeded();
+    await input.press('ArrowDown');
+    const active = picker(page, 'rtl').locator('td[tabindex="0"]');
+    await expect(active).toBeFocused();
+    await expect(active).toHaveText('10');
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(active).toHaveText('11');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(active).toHaveText('9');
+  });
+});
+
+test.describe('fallback input', () => {
+  test('with JavaScript, the fallback is hidden and disabled, so the date is sent once', async ({ page }) => {
+    await page.goto('/e2e/fixture.html');
+    const fallback = page.locator('#fallback > label > input');
+    await expect(fallback).toBeHidden();
+    await expect(fallback).toBeDisabled();
+    await expect(picker(page, 'fallback').locator('#input')).toHaveValue('04/03/2023');
+
+    const sent = await page.evaluate(() =>
+      new FormData(document.getElementById('form') as HTMLFormElement).getAll('fallback'));
+    expect(sent).toEqual(['04/03/2023']);
+  });
+
+  test('a fallback something re-enables is disabled again on the next update', async ({ page }) => {
+    // What the React wrapper does when `disabled` goes from true to false
+    await page.goto('/e2e/fixture.html');
+    const fallback = page.locator('#fallback > label > input');
+    await page.evaluate(() => {
+      const el = document.getElementById('fallback') as HTMLElement & { disabled: boolean };
+      el.querySelector('input')!.disabled = false;
+      el.disabled = true;
+      el.disabled = false;
+    });
+    await expect(fallback).toBeDisabled();
+
+    const sent = await page.evaluate(() =>
+      new FormData(document.getElementById('form') as HTMLFormElement).getAll('fallback'));
+    expect(sent).toEqual(['04/03/2023']);
+  });
+
+  test.describe('without JavaScript', () => {
+    test.use({ javaScriptEnabled: false });
+
+    test('the fallback shows, and the form submits it', async ({ page }) => {
+      await page.goto('/e2e/fixture.html');
+      const fallback = page.getByLabel('Fallback date (MM/DD/YYYY)');
+      await expect(fallback).toBeVisible();
+      await fallback.fill('12/25/2026');
+
+      await page.locator('button[type="submit"]').click();
+
+      await expect(page).toHaveURL(/[?&]fallback=12%2F25%2F2026/);
+    });
   });
 });

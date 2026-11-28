@@ -16,7 +16,7 @@
       #parts::part(empty) { border-color: transparent; }
     </style>
   </head>
-  <!-- Test-only page: a form, a fieldset, and a spacer so there's room to scroll -->
+  <!-- Test-only page: a form, a fieldset, a fallback input, right-to-left, and a spacer so there's room to scroll -->
   <body>
     <main class="demo">
       <h1>Fixture</h1>
@@ -28,8 +28,14 @@
           <legend>Disabled group</legend>
           <consistent-date-picker id="grouped" name="grouped" label="Grouped date"></consistent-date-picker>
         </fieldset>
+        <consistent-date-picker id="fallback" name="fallback" label="Fallback date">
+          <label>Fallback date (MM/DD/YYYY) <input name="fallback" value="04/03/2023"></label>
+        </consistent-date-picker>
         <button type="submit">Submit</button>
       </form>
+      <div dir="rtl">
+        <consistent-date-picker id="rtl" label="Right-to-left date" selectedDate="11/10/2026"></consistent-date-picker>
+      </div>
       <consistent-date-picker
         id="themed"
         label="Themed date"
@@ -61,6 +67,7 @@
       document.getElementById('form').addEventListener('submit', (e) => {
         e.preventDefault();
         window.submitted = Object.fromEntries(new FormData(e.target));
+        window.submittedEntries = [...new FormData(e.target)];
       });
     </script>
   </body>

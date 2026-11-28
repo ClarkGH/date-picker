@@ -2,6 +2,8 @@
 export interface DatePickerStrings {
     /** Visible format hint under the field. */
     hint: string;
+    /** Placeholder in the empty field. */
+    placeholder: string;
     /** Calendar button name when the field is empty. */
     chooseDate: string;
     /** Calendar button name when a date is set, e.g. "Change date, November 3, 2026". */

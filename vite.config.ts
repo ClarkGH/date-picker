@@ -11,7 +11,7 @@ export default defineConfig({
     },
     rollupOptions: {
       // Peer-style deps stay out of the bundle, so an app that already has them doesn't ship them twice
-      external: [/^lit/, /^@lit\//, /^@popperjs\/core/, /^react($|\/)/],
+      external: [/^lit/, /^@lit\//, /^@floating-ui\//, /^react($|\/)/],
     },
   },
 })
