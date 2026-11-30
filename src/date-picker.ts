@@ -355,13 +355,18 @@ export class DatePicker extends LitElement {
       logPositionError(err);
     }
 
-    if (this._isOpen) this._activeCell?.focus();
+    // Open at the top, with the month and year showing, even if the focused day is further down.
+    // Arrow keys scroll later days into view as usual.
+    if (this._isOpen) {
+      calendar.scrollTop = 0;
+      this._activeCell?.focus({ preventScroll: true });
+    }
   }
 
   /**
    * Below the field, 8px away, or above if it fits better, sliding sideways to stay on screen.
-   * When neither side has room, it opens on the roomier side and shrinks to fit (it scrolls inside).
-   * Off screen, focusing a day would scroll the page and hide the field.
+   * When neither side has room, it opens on the roomier side and its rows shrink to fit (--_room in
+   * the styles). Off screen, focusing a day would scroll the page and hide the field.
    */
   private async _position(anchor: HTMLElement, calendar: HTMLElement) {
     const { x, y, strategy } = await computePosition(anchor, calendar, {
@@ -373,7 +378,9 @@ export class DatePicker extends LitElement {
         size({
           padding: 8,
           apply({ availableHeight, elements }) {
-            elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+            const room = `${Math.max(0, availableHeight)}px`;
+            elements.floating.style.maxHeight = room;
+            elements.floating.style.setProperty('--_room', room);
           },
         }),
       ],
@@ -822,8 +829,13 @@ export class DatePicker extends LitElement {
       font-weight: normal;
     }
 
+    /*
+     * Rows also shrink to fit the room beside the field (--_room, set when positioned), so the calendar
+     * doesn't scroll inside. 7rem covers the padding, month/year row and weekday row (78-101px measured);
+     * 6 is the most weeks a month needs, so the height stays put when paging months.
+     */
     tbody td {
-      height: clamp(2.75rem, 12vw, 100px);
+      height: clamp(2.75rem, min(12vw, calc((var(--_room, 100vh) - 7rem) / 6)), 100px);
       box-sizing: border-box;
     }
 

@@ -127,8 +127,8 @@ export declare class DatePicker extends LitElement {
     private _open;
     /**
      * Below the field, 8px away, or above if it fits better, sliding sideways to stay on screen.
-     * When neither side has room, it opens on the roomier side and shrinks to fit (it scrolls inside).
-     * Off screen, focusing a day would scroll the page and hide the field.
+     * When neither side has room, it opens on the roomier side and its rows shrink to fit (--_room in
+     * the styles). Off screen, focusing a day would scroll the page and hide the field.
      */
     private _position;
     private _close;

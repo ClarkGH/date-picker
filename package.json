@@ -1,6 +1,6 @@
 {
   "name": "consistent-date-picker",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "A date-picker web component for HTML, React, Vue, and Lit. Accessible and consistent across browsers.",
   "license": "MIT",
   "publishConfig": {

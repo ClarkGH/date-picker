@@ -256,16 +256,20 @@ test.describe('layout', () => {
 
   // A tall calendar (100px rows on a wide screen) fit neither below nor above the field on a 720px-high
   // screen, so it opened off screen, and focusing a day scrolled the page and hid the field (1.0.0).
-  for (const [width, height, at] of [
-    [1280, 720, 0.6],
-    [1280, 720, 0.3],
-    [1024, 600, 0.5],
-    [390, 640, 0.8],
+  // 1.0.1 shrank it to fit by scrolling inside, so focusing a day in the last row hid the month and year.
+  for (const [width, height, at, date] of [
+    [1280, 720, 0.6, ''],
+    [1280, 720, 0.3, ''],
+    [1024, 600, 0.5, ''], // too little room even at the smallest rows: it scrolls inside
+    [1280, 400, 0.5, ''], // far too little: it scrolls inside a lot, and today's row starts hidden
+    [390, 640, 0.8, ''],
+    [1280, 720, 0.6, '08/31/2026'], // six weeks, focus in the last row
   ] as const) {
-    test(`opens beside the field without scrolling the page (${width}x${height}, field at ${at * 100}%)`, async ({ page }) => {
+    test(`opens beside the field without scrolling the page (${width}x${height}, field at ${at * 100}%${date && `, ${date}`})`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await page.goto('/e2e/fixture.html');
       const el = picker(page, 'far');
+      if (date) await page.evaluate((d) => ((document.getElementById('far') as any).selectedDate = d), date);
       await el.locator('input').scrollIntoViewIfNeeded();
       await page.evaluate(
         ([id, frac]) => {
@@ -289,7 +293,20 @@ test.describe('layout', () => {
       expect(calendar.x + calendar.width).toBeLessThanOrEqual(width - 7);
       const covers = calendar.y < field.y + field.height && calendar.y + calendar.height > field.y;
       expect(covers).toBe(false);
-      await expect(el.locator('td[tabindex="0"]')).toBeInViewport();
+      // It opens at its top, with the month dropdown showing
+      await expect(el.locator('select').first()).toBeInViewport();
+      expect(await el.locator('.date-picker').evaluate((c) => c.scrollTop)).toBe(0);
+      const inner = await el.locator('.date-picker').evaluate((c) => c.scrollHeight - c.clientHeight);
+      if (height > 600) {
+        // Rows shrank, so nothing scrolls inside and the focused day shows too
+        expect(inner).toBeLessThanOrEqual(1);
+        await expect(el.locator('td[tabindex="0"]')).toBeInViewport();
+      } else {
+        // Too little room: the focused day can start below, and the first arrow key brings it into view
+        expect(inner).toBeGreaterThan(1);
+        await page.keyboard.press('ArrowLeft');
+        await expect(el.locator('td[tabindex="0"]')).toBeInViewport();
+      }
     });
   }
 
