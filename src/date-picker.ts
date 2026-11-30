@@ -2,7 +2,7 @@ import { LitElement, PropertyValues, css, html, nothing } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { guard } from 'lit/directives/guard.js';
 import { live } from 'lit/directives/live.js';
-import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
+import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom';
 import {
   CalendarDate,
   DateValidation,
@@ -358,11 +358,25 @@ export class DatePicker extends LitElement {
     if (this._isOpen) this._activeCell?.focus();
   }
 
-  /** Below the field, 8px away. Flips above only if that fits, and slides sideways to stay on screen. */
+  /**
+   * Below the field, 8px away, or above if it fits better, sliding sideways to stay on screen.
+   * When neither side has room, it opens on the roomier side and shrinks to fit (it scrolls inside).
+   * Off screen, focusing a day would scroll the page and hide the field.
+   */
   private async _position(anchor: HTMLElement, calendar: HTMLElement) {
     const { x, y, strategy } = await computePosition(anchor, calendar, {
       placement: 'bottom',
-      middleware: [offset(8), flip({ fallbackStrategy: 'initialPlacement' }), shift()],
+      middleware: [
+        offset(8),
+        flip({ fallbackStrategy: 'bestFit' }),
+        shift({ padding: 8 }),
+        size({
+          padding: 8,
+          apply({ availableHeight, elements }) {
+            elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+          },
+        }),
+      ],
     });
     Object.assign(calendar.style, { position: strategy, left: `${x}px`, top: `${y}px` });
   }
@@ -770,6 +784,9 @@ export class DatePicker extends LitElement {
       font-size: var(--consistent-date-picker-font-size, 1rem);
       width: min(400px, calc(100vw - 16px));
       max-height: calc(100vh - 16px);
+      /* Floating UI sets max-height to the room beside the field. This floor keeps it usable when
+         there's almost none (high zoom); then the page scrolls instead. */
+      min-height: min(10rem, calc(100vh - 16px));
       overflow-y: auto;
       padding: 8px;
       border: 1px solid var(--consistent-date-picker-border-color, currentColor);

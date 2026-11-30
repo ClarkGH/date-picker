@@ -2,6 +2,11 @@
 
 This project follows [semantic versioning](https://semver.org): a major version for changes that can break a page, minor for new features, patch for fixes.
 
+## 1.0.1 (2026-11-30)
+
+- Fixed: on a short screen, opening the calendar could scroll the page and hide the field. The calendar now opens on the side with more room and shrinks to fit there, scrolling inside if needed.
+- Fixed: the calendar could touch the edge of the window. It now keeps 8px from each side.
+
 ## 1.0.0 (2026-11-30)
 
 The first release.

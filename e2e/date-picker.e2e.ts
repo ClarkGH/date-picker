@@ -196,8 +196,9 @@ test.describe('layout', () => {
     expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
 
     const box = await page.locator('consistent-date-picker .date-picker').boundingBox();
-    expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    // 8px from each edge (shift padding)
+    expect(box!.x).toBeGreaterThanOrEqual(7);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(313);
   });
 
   test('the calendar escapes an overflow: hidden parent and stacks above a z-index: 100 sibling', async ({ page }) => {
@@ -247,10 +248,71 @@ test.describe('layout', () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(before);
     const field = (await picker(page, 'far').locator('.input-container').boundingBox())!;
     const calendar = (await picker(page, 'far').locator('.date-picker').boundingBox())!;
-    // Directly below the field, 8px offset
-    expect(Math.abs(calendar.y - (field.y + field.height) - 8)).toBeLessThan(2);
+    // Directly below or above the field, 8px offset
+    const gap = calendar.y >= field.y ? calendar.y - (field.y + field.height) : field.y - (calendar.y + calendar.height);
+    expect(Math.abs(gap - 8)).toBeLessThan(2);
     await expect(cell).toBeInViewport();
   });
+
+  // A tall calendar (100px rows on a wide screen) fit neither below nor above the field on a 720px-high
+  // screen, so it opened off screen, and focusing a day scrolled the page and hid the field (1.0.0).
+  for (const [width, height, at] of [
+    [1280, 720, 0.6],
+    [1280, 720, 0.3],
+    [1024, 600, 0.5],
+    [390, 640, 0.8],
+  ] as const) {
+    test(`opens beside the field without scrolling the page (${width}x${height}, field at ${at * 100}%)`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/e2e/fixture.html');
+      const el = picker(page, 'far');
+      await el.locator('input').scrollIntoViewIfNeeded();
+      await page.evaluate(
+        ([id, frac]) => {
+          const top = document.getElementById(id)!.getBoundingClientRect().top;
+          window.scrollBy(0, top - window.innerHeight * frac);
+        },
+        ['far', at] as const,
+      );
+      const before = await page.evaluate(() => window.scrollY);
+
+      await el.locator('input').press('ArrowDown');
+      await expect(el.locator('td[tabindex="0"]')).toBeFocused();
+
+      expect(await page.evaluate(() => window.scrollY)).toBe(before);
+      const field = (await el.locator('.input-container').boundingBox())!;
+      const calendar = (await el.locator('.date-picker').boundingBox())!;
+      // On screen, with the 8px margin, and not covering the field
+      expect(calendar.y).toBeGreaterThanOrEqual(7);
+      expect(calendar.y + calendar.height).toBeLessThanOrEqual(height - 7);
+      expect(calendar.x).toBeGreaterThanOrEqual(7);
+      expect(calendar.x + calendar.width).toBeLessThanOrEqual(width - 7);
+      const covers = calendar.y < field.y + field.height && calendar.y + calendar.height > field.y;
+      expect(covers).toBe(false);
+      await expect(el.locator('td[tabindex="0"]')).toBeInViewport();
+    });
+  }
+
+  // The calendar (400px) is wider than the field (280px). Against a window edge, 1.0.0 slid it flush to the edge.
+  for (const side of ['left', 'right'] as const) {
+    test(`keeps 8px from the window's ${side} edge`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto('/e2e/fixture.html');
+      await page.evaluate((s) => {
+        const host = document.getElementById('plain')!;
+        host.style.position = 'fixed';
+        host.style.top = '100px';
+        host.style[s] = '0';
+      }, side);
+      const el = picker(page, 'plain');
+      await el.locator('input').press('ArrowDown');
+      await expect(el.locator('td[tabindex="0"]')).toBeFocused();
+
+      const calendar = (await el.locator('.date-picker').boundingBox())!;
+      if (side === 'left') expect(Math.abs(calendar.x - 8)).toBeLessThan(1);
+      else expect(Math.abs(1280 - (calendar.x + calendar.width) - 8)).toBeLessThan(1);
+    });
+  }
 });
 
 test.describe('focus', () => {

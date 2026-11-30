@@ -191,7 +191,7 @@ Choices that might look odd, and why.
 | Lit and Floating UI left out of the bundle | An app that already has them would ship them twice. 45.6 KB became 21.9 KB, and 19.6 KB after the Vite 8 upgrade |
 | Lit is a peer dependency, Floating UI a normal one | Two copies of Lit on a page cause warnings and wasted bytes, so the app supplies Lit. Floating UI is small, and an app that has it already dedupes it |
 | Floating UI, not Popper | Popper 2 is in maintenance mode, and Floating UI is its successor. It handles the top layer itself, so WebKit's wrong `offsetParent` there needs no workaround, and it's about half the size (4.0 KB vs 7.4 KB gzipped) |
-| `flip` with `fallbackStrategy: 'initialPlacement'` | Flip above the field only if it fits there. Otherwise stay below, where the page can scroll to it. The default picks whichever side overflows less, which can open a tall calendar off the top of the page |
+| `flip` with `fallbackStrategy: 'bestFit'`, plus `size` | When neither side fits, open on the roomier side and shrink to the room there (it scrolls inside, with a 10rem floor). Without `size`, a tall calendar opened off the top of the page. 1.0.0 stayed below instead, and focusing a day scrolled the page and hid the field (fixed in 1.0.1) |
 | The tag is the package name, `consistent-date-picker` | A bare `date-picker` would clash with other libraries. Matching the package name tells you where the tag comes from |
 | CSS properties use the full tag name | `--date-picker-accent` could be picked up from styles meant for another date picker |
 | A React wrapper, from `@lit/react` | React 18 sets props as attributes and can't listen for custom events. The wrapper sets properties and maps events. It's Lit's own adapter, so it follows Lit |
