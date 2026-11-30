@@ -2,7 +2,7 @@
 
 This project follows [semantic versioning](https://semver.org): a major version for changes that can break a page, minor for new features, patch for fixes.
 
-## Unreleased
+## 1.0.2 (2026-11-30)
 
 - Fixed: on a short screen, the calendar opened scrolled to today's row, hiding the month and year. The calendar now always opens at its top, and its rows shrink so it usually fits without scrolling.
 
