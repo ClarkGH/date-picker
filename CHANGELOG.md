@@ -2,7 +2,7 @@
 
 This project follows [semantic versioning](https://semver.org): a major version for changes that can break a page, minor for new features, patch for fixes.
 
-## 1.0.0
+## 1.0.0 (2026-11-30)
 
 The first release.
 
