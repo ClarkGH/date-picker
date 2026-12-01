@@ -11,6 +11,11 @@ function save(value: string) {
 <template>
   <consistent-date-picker selectedDate="04/03/2023" label="Start" name="start" required @change="(e) => save(e.detail.value)" />
 
+  <consistent-date-picker autocomplete="bday" />
+
+  <!-- @vue-expect-error autocomplete is a string -->
+  <consistent-date-picker :autocomplete="1" />
+
   <!-- @vue-expect-error a misspelled prop -->
   <consistent-date-picker selectedDat="04/03/2023" />
 

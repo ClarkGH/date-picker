@@ -204,7 +204,9 @@ export class DatePicker extends LitElement {
     const fallback = this.querySelector('input');
     if (!fallback || fallback === this._fallback) return;
     this._fallback = fallback;
-    if (!this.selectedDate && fallback.value) this.selectedDate = fallback.value;
+    // Typed text (value differs from the default) wins, even over selecteddate, and even when cleared
+    const typed = fallback.value !== fallback.defaultValue;
+    if (typed || (!this.selectedDate && fallback.value)) this.selectedDate = fallback.value;
     if (this._internals) fallback.disabled = true;
   }
 
@@ -349,7 +351,7 @@ export class DatePicker extends LitElement {
         this._position(anchor, calendar).catch(logPositionError);
       });
       // Focusing before the first placement would scroll the page to the calendar's temporary spot
-      await this._position(anchor, calendar);
+      await this._position(anchor, calendar, { first: true });
     } catch (err) {
       // Unpositioned, the calendar still works in normal flow below the input
       logPositionError(err);
@@ -367,8 +369,10 @@ export class DatePicker extends LitElement {
    * Below the field, 8px away, or above if it fits better, sliding sideways to stay on screen.
    * When neither side has room, it opens on the roomier side and its rows shrink to fit (--_room in
    * the styles). Off screen, focusing a day would scroll the page and hide the field.
+   * Row size is set only on the first placement after opening, so the rows don't change size while
+   * the page scrolls. The max height follows every update.
    */
-  private async _position(anchor: HTMLElement, calendar: HTMLElement) {
+  private async _position(anchor: HTMLElement, calendar: HTMLElement, { first = false } = {}) {
     const { x, y, strategy } = await computePosition(anchor, calendar, {
       placement: 'bottom',
       middleware: [
@@ -380,7 +384,7 @@ export class DatePicker extends LitElement {
           apply({ availableHeight, elements }) {
             const room = `${Math.max(0, availableHeight)}px`;
             elements.floating.style.maxHeight = room;
-            elements.floating.style.setProperty('--_room', room);
+            if (first) elements.floating.style.setProperty('--_room', room);
           },
         }),
       ],

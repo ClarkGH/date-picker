@@ -2,6 +2,12 @@
 
 This project follows [semantic versioning](https://semver.org): a major version for changes that can break a page, minor for new features, patch for fixes.
 
+## Unreleased
+
+- Fixed: the calendar's rows grew and shrank while the page scrolled. Rows are now sized once when the calendar opens.
+- Fixed: a date typed into the fallback field before the script loaded was replaced by `selecteddate`. What the user typed now wins, as it would in a plain input.
+- Fixed: the Vue types didn't include `autocomplete`, so `autocomplete="bday"` failed under `strictTemplates`.
+
 ## 1.0.2 (2026-11-30)
 
 - Fixed: on a short screen, the calendar opened scrolled to today's row, hiding the month and year. The calendar now always opens at its top, and its rows shrink so it usually fits without scrolling.

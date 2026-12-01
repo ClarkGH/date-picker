@@ -8,9 +8,11 @@ import './define.js';
 
 // Spy on Floating UI so the lifecycle (one autoUpdate per open, one cleanup per close) is observable.
 // vi.mock is hoisted above the imports, so the spies it uses must be hoisted too
-const { autoUpdate, stopPositioning, computePosition } = vi.hoisted(() => {
+type SizeOptions = { apply: (state: { availableHeight: number; elements: { floating: HTMLElement } }) => void };
+const { autoUpdate, stopPositioning, computePosition, size } = vi.hoisted(() => {
   const stopSpy = vi.fn();
   return {
+    size: vi.fn((_options: SizeOptions) => ({})),
     stopPositioning: stopSpy,
     autoUpdate: vi.fn((_anchor: Element, _floating: HTMLElement, _update: () => void) => stopSpy),
     computePosition: vi.fn(async () => ({ x: 0, y: 0, strategy: 'absolute' })),
@@ -22,7 +24,7 @@ vi.mock('@floating-ui/dom', () => ({
   flip: vi.fn(),
   offset: vi.fn(),
   shift: vi.fn(),
-  size: vi.fn(),
+  size,
 }));
 
 type Picker = DatePicker;
@@ -333,6 +335,25 @@ describe('positioning lifecycle', () => {
     await settle(el);
 
     expect(error).toHaveBeenCalled();
+  });
+
+  it('sizes the rows on the first placement only; later ones (scrolling) change just the max height', async () => {
+    const el = await mount();
+    size.mockClear();
+    await openCalendar(el);
+    const floating = document.createElement('div');
+    const applyLast = (availableHeight: number) => size.mock.lastCall![0].apply({ availableHeight, elements: { floating } });
+
+    applyLast(400);
+    expect(floating.style.getPropertyValue('--_room')).toBe('400px');
+
+    const [, , update] = autoUpdate.mock.calls[0];
+    update();
+    await settle(el);
+    applyLast(600);
+
+    expect(floating.style.maxHeight).toBe('600px');
+    expect(floating.style.getPropertyValue('--_room')).toBe('400px');
   });
 });
 
@@ -1104,6 +1125,28 @@ describe('fallback input for when JavaScript does not run', () => {
     await el.updateComplete;
 
     expect(el.selectedDate).toBe('07/04/1999');
+  });
+
+  it('text typed into the fallback before the script loaded wins over selectedDate', async () => {
+    const el = document.createElement('consistent-date-picker') as Picker;
+    el.setAttribute('selecteddate', '01/01/2020');
+    el.innerHTML = '<input name="when" value="01/01/2020">';
+    el.querySelector('input')!.value = '02/02/2021';
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    expect(el.selectedDate).toBe('02/02/2021');
+  });
+
+  it('a fallback cleared before the script loaded starts empty, like a native input', async () => {
+    const el = document.createElement('consistent-date-picker') as Picker;
+    el.setAttribute('selecteddate', '01/01/2020');
+    el.innerHTML = '<input name="when" value="01/01/2020">';
+    el.querySelector('input')!.value = '';
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    expect(el.selectedDate).toBe('');
   });
 
   it('without form support, the fallback stays enabled and carries the value', async () => {

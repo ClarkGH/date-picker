@@ -310,6 +310,31 @@ test.describe('layout', () => {
     });
   }
 
+  // 1.0.2 resized the rows on every scroll (53px to 100px over 300px), because each update reset --_room
+  test('rows keep their size while the page scrolls', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/e2e/fixture.html');
+    const el = picker(page, 'far');
+    await el.locator('input').scrollIntoViewIfNeeded();
+    await page.evaluate(() => {
+      const top = document.getElementById('far')!.getBoundingClientRect().top;
+      window.scrollBy(0, top - window.innerHeight * 0.6);
+    });
+    await el.locator('input').press('ArrowDown');
+    await expect(el.locator('td[tabindex="0"]')).toBeFocused();
+    const rowHeight = async () => (await el.locator('td[tabindex="0"]').boundingBox())!.height;
+    const before = await rowHeight();
+    const maxHeight = () => el.locator('.date-picker').evaluate((c) => (c as HTMLElement).style.maxHeight);
+    const maxBefore = await maxHeight();
+
+    await page.evaluate(() => window.scrollBy(0, 300));
+    // The scroll reached the calendar's positioning once the max height follows it
+    await expect.poll(maxHeight).not.toBe(maxBefore);
+
+    // Within half a pixel: Firefox's subpixel layout shifts by a hair after scrolling
+    expect(await rowHeight()).toBeCloseTo(before, 0);
+  });
+
   // The calendar (400px) is wider than the field (280px). Against a window edge, 1.0.0 slid it flush to the edge.
   for (const side of ['left', 'right'] as const) {
     test(`keeps 8px from the window's ${side} edge`, async ({ page }) => {
