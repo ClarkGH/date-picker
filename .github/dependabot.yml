@@ -7,6 +7,10 @@ updates:
     # Raising a dependency's range floor changes what consumers install, so keep in-range updates lockfile-only.
     versioning-strategy: increase-if-necessary
     open-pull-requests-limit: 5
+    # tsc writes the published .d.ts files, so a TypeScript major is a deliberate upgrade, not a bot PR.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       runtime:
         dependency-type: "production"
