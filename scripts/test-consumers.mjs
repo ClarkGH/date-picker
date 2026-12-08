@@ -2,7 +2,7 @@
 // and runs the smoke test against each one. Production builds, because tree-shaking bugs
 // (like a wrong `sideEffects`) only show up there.
 import { execSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 const APPS = ['lit', 'vue', 'react19', 'react18', 'react19-wrapper', 'react19-ssr', 'node'];
 const PACK_DIR = 'examples/.pack';
@@ -10,6 +10,24 @@ const PACK_DIR = 'examples/.pack';
 function run(command, cwd = '.') {
   console.log(`\n> ${command}${cwd === '.' ? '' : `  (in ${cwd})`}`);
   execSync(command, { stdio: 'inherit', cwd });
+}
+
+// The tarball dependency is added only for the install, never committed: Dependabot can't
+// resolve a gitignored local file, and fails the whole repo's update run on it.
+function installWithTarball(dir) {
+  const manifestPath = `${dir}/package.json`;
+  const original = readFileSync(manifestPath, 'utf8');
+  const manifest = JSON.parse(original);
+  manifest.dependencies = {
+    'consistent-date-picker': 'file:../.pack/consistent-date-picker.tgz',
+    ...manifest.dependencies,
+  };
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  try {
+    run('pnpm install --no-lockfile', dir);
+  } finally {
+    writeFileSync(manifestPath, original);
+  }
 }
 
 try {
@@ -27,7 +45,7 @@ try {
     const dir = `examples/${app}`;
     // A clean install every time, so the app can't keep an older copy of the tarball
     rmSync(`${dir}/node_modules`, { recursive: true, force: true });
-    run('pnpm install --no-lockfile', dir);
+    installWithTarball(dir);
     // Apps written in TypeScript also check the package's types, like `consistent-date-picker/vue`
     const { scripts = {} } = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8'));
     if (scripts.typecheck) run('pnpm typecheck', dir);

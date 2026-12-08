@@ -2,9 +2,6 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
-    # Examples install a locally packed tarball (gitignored), which Dependabot can't resolve.
-    exclude-paths:
-      - "examples/**"
     schedule:
       interval: "weekly"
     # Raising a dependency's range floor changes what consumers install, so keep in-range updates lockfile-only.

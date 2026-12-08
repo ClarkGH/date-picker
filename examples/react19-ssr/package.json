@@ -6,7 +6,6 @@
     "build": "vite build && node prerender.mjs"
   },
   "dependencies": {
-    "consistent-date-picker": "file:../.pack/consistent-date-picker.tgz",
     "lit": "^3.3.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

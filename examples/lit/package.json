@@ -6,7 +6,6 @@
     "build": "vite build"
   },
   "dependencies": {
-    "consistent-date-picker": "file:../.pack/consistent-date-picker.tgz",
     "lit": "^3.3.3"
   },
   "devDependencies": {
