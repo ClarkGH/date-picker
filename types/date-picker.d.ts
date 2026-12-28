@@ -152,6 +152,8 @@ export declare class DatePicker extends LitElement {
     private _selectDay;
     private _onMonthChange;
     private _onYearChange;
+    /** Like a native Enter: clicks the form's first submit button, and does nothing if that's disabled. */
+    private _submitForm;
     private _onTriggerKeydown;
     private _onCalendarKeydown;
     private _onGridKeydown;

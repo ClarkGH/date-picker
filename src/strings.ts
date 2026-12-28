@@ -47,10 +47,10 @@ export const DEFAULT_STRINGS: DatePickerStrings = {
 };
 
 /** `errors` merges one level deep, so one message can change alone. */
-export function resolveStrings(overrides: DatePickerStringOverrides = {}): DatePickerStrings {
+export function resolveStrings(overrides?: DatePickerStringOverrides | null): DatePickerStrings {
   return {
     ...DEFAULT_STRINGS,
     ...overrides,
-    errors: { ...DEFAULT_STRINGS.errors, ...overrides.errors },
+    errors: { ...DEFAULT_STRINGS.errors, ...overrides?.errors },
   };
 }

@@ -225,7 +225,9 @@ export class DatePicker extends LitElement {
   }
 
   /** Rule 1: a loose date is stored as MM/DD/YYYY; a non-date is shown but never kept. */
-  private _syncFromValue(value: string) {
+  private _syncFromValue(rawValue: string | null | undefined) {
+    // Frameworks pass undefined for an unset prop, and Lit sets null when the attribute is removed
+    const value = rawValue ?? '';
     const parsed = parseDate(value);
     if (parsed) {
       this._text = formatDate(parsed);
@@ -438,6 +440,8 @@ export class DatePicker extends LitElement {
   private _commit(value: string) {
     if (value === this.selectedDate) return;
     this.selectedDate = value;
+    // Before the event, so a `change` handler that reads or submits the form gets the new date
+    this._syncForm();
     this.dispatchEvent(
       new CustomEvent('change', { detail: { value }, bubbles: true, composed: true }),
     );
@@ -495,13 +499,30 @@ export class DatePicker extends LitElement {
     if (Number.isInteger(year)) this._setView(year, this._viewMonth);
   }
 
+  /** Like a native Enter: clicks the form's first submit button, and does nothing if that's disabled. */
+  private _submitForm() {
+    const form = this._internals?.form;
+    if (!form) return;
+
+    // Not form.elements, which leaves out <input type="image">. The root, because form="id" buttons sit outside
+    const root = form.getRootNode() as ParentNode;
+    const submitButton = Array.from(root.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input'))
+      .find((el) => el.form === form && (el.type === 'submit' || el.type === 'image'));
+
+    if (!submitButton) {
+      form.requestSubmit();
+    } else if (!submitButton.matches(':disabled')) {
+      submitButton.click();
+    }
+  }
+
   private _onTriggerKeydown(e: KeyboardEvent) {
     const input = this._input;
     if (e.key === 'Enter' && input && e.target === input) {
       // An input inside a shadow root doesn't submit the outer form on Enter, so do it by hand
       this._commitText(input.value);
       this._syncForm();
-      this._internals?.form?.requestSubmit();
+      this._submitForm();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (this._isOpen) {

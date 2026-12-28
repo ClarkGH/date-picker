@@ -6,6 +6,10 @@ describe('resolveStrings', () => {
     expect(resolveStrings()).toEqual(DEFAULT_STRINGS);
   });
 
+  it('returns the defaults for null', () => {
+    expect(resolveStrings(null)).toEqual(DEFAULT_STRINGS);
+  });
+
   it('overrides one error without dropping the others', () => {
     const strings = resolveStrings({ errors: { required: 'Obligatoire.' } });
     expect(strings.errors.required).toBe('Obligatoire.');

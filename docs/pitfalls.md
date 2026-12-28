@@ -167,7 +167,7 @@ Here: `addMonths` clamps to the last day of the target month, so Jan 31 goes to 
 
 An `<input>` inside a shadow root is invisible to the `<form>` around the component. It isn't submitted, it doesn't block submission when it's invalid, form reset doesn't touch it, a disabled `<fieldset>` doesn't disable it, and pressing Enter in it doesn't submit. The component looks like a form field and behaves like decoration.
 
-Here: a form-associated custom element (`static formAssociated = true` + `ElementInternals`), plus Enter calling `form.requestSubmit()` by hand. Details in [How it works: Forms](date-picker.md#forms).
+Here: a form-associated custom element (`static formAssociated = true` + `ElementInternals`), plus Enter clicking the form's submit button by hand. Details in [How it works: Forms](date-picker.md#forms).
 
 ## Strict input
 

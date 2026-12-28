@@ -422,6 +422,61 @@ test.describe('forms', () => {
     });
   });
 
+  test('a change handler sees the new date and validity in the form', async ({ page }) => {
+    await page.goto('/e2e/fixture.html');
+    await page.evaluate(() => {
+      const el = document.getElementById('required') as any;
+      const form = document.getElementById('form') as HTMLFormElement;
+      (window as any).seen = [];
+      el.addEventListener('change', () => (window as any).seen.push([new FormData(form).get('due'), el.checkValidity()]));
+    });
+    const seen = () => page.evaluate(() => (window as any).seen);
+    const input = picker(page, 'required').locator('input');
+
+    await input.fill('02/02/2021');
+    await input.blur();
+    expect(await seen()).toEqual([['02/02/2021', true]]);
+
+    await input.press('ArrowDown');
+    await picker(page, 'required').getByRole('gridcell', { name: '15', exact: true }).click();
+    expect(await seen()).toEqual([['02/02/2021', true], ['02/15/2021', true]]);
+
+    await input.fill('');
+    await input.blur();
+    expect(await seen()).toEqual([['02/02/2021', true], ['02/15/2021', true], ['', false]]);
+  });
+
+  const ENTER_CASES = [
+    { name: 'sends the submit button', html: '<button name="action" value="save">Save</button>', sent: [{ d: '04/03/2023', action: 'save' }] },
+    { name: 'uses the first of two submit buttons', html: '<button type="button">No</button><button name="action" value="a">A</button><button name="action" value="b">B</button>', sent: [{ d: '04/03/2023', action: 'a' }] },
+    { name: 'finds a submit button outside the form', html: '</form><button form="f" name="action" value="out">Out</button>', sent: [{ d: '04/03/2023', action: 'out' }] },
+    { name: 'finds an image button', html: '<input type="image" alt="Go">', sent: [{ d: '04/03/2023' }] },
+    { name: 'does nothing when the submit button is disabled', html: '<button disabled>Save</button>', sent: [] },
+    { name: "does nothing when the submit button's fieldset is disabled", html: '<fieldset disabled><button>Save</button></fieldset>', sent: [] },
+    { name: 'submits without a submit button', html: '', sent: [{ d: '04/03/2023' }] },
+  ];
+  for (const { name, html, sent } of ENTER_CASES) {
+    test(`Enter ${name}`, async ({ page }) => {
+      await page.goto('/e2e/fixture.html');
+      await page.evaluate((extra) => {
+        document.body.innerHTML = `<form id="f"><consistent-date-picker id="plain" name="d"></consistent-date-picker>${extra}</form>`;
+        (window as any).sent = [];
+        document.getElementById('f')!.addEventListener('submit', (e) => {
+          e.preventDefault();
+          (window as any).sent.push(Object.fromEntries(new FormData(e.target as HTMLFormElement, (e as SubmitEvent).submitter)));
+        });
+      }, html);
+      const input = picker(page).locator('input');
+      await input.fill('4/3/2023');
+      await input.press('Enter');
+      await expect(input).toHaveValue('04/03/2023');
+
+      const result = await page.evaluate(() => (window as any).sent);
+      // An image button also sends the click's x and y
+      expect(result.map(({ x, y, ...rest }: Record<string, string>) => rest)).toEqual(sent);
+    });
+  }
+
   test('an empty required field blocks submission', async ({ page }) => {
     await page.goto('/e2e/fixture.html');
     await page.locator('button[type="submit"]').click();

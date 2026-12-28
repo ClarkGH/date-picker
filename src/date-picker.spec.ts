@@ -196,6 +196,32 @@ describe('a value set from outside', () => {
   });
 });
 
+describe('an empty value set from outside', () => {
+  it.each([undefined, null])('renders an empty field when created with %s', async (value) => {
+    const el = await mount({ selectedDate: value as unknown as string });
+    expect(q<HTMLInputElement>(el, 'input').value).toBe('');
+    expect(el.selectedDate).toBe('');
+  });
+
+  it.each([undefined, null])('clears the date when set to %s', async (value) => {
+    const el = await mount({ selectedDate: '04/03/2023' });
+    el.selectedDate = value as unknown as string;
+    await el.updateComplete;
+    expect(q<HTMLInputElement>(el, 'input').value).toBe('');
+    expect(el.selectedDate).toBe('');
+  });
+
+  it('clears the date when the attribute is removed', async () => {
+    const el = await mount();
+    el.setAttribute('selecteddate', '04/03/2023');
+    await el.updateComplete;
+    el.removeAttribute('selecteddate');
+    await el.updateComplete;
+    expect(q<HTMLInputElement>(el, 'input').value).toBe('');
+    expect(el.selectedDate).toBe('');
+  });
+});
+
 describe('the calendar', () => {
   it('opens on the current month with both dropdowns matching', async () => {
     const el = await mount();

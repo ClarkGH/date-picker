@@ -28,4 +28,4 @@ export type DatePickerStringOverrides = Partial<Omit<DatePickerStrings, 'errors'
 };
 export declare const DEFAULT_STRINGS: DatePickerStrings;
 /** `errors` merges one level deep, so one message can change alone. */
-export declare function resolveStrings(overrides?: DatePickerStringOverrides): DatePickerStrings;
+export declare function resolveStrings(overrides?: DatePickerStringOverrides | null): DatePickerStrings;

@@ -111,9 +111,9 @@ The element is **form-associated**: `ElementInternals` lets it join a `<form>`, 
 
 | Piece | How |
 |---|---|
-| Value | `setFormValue` after every render: `selectedDate`, or `''` while the text is invalid |
+| Value | `setFormValue` after every render, and before each `change` event so handlers can read or submit the form: `selectedDate`, or `''` while the text is invalid |
 | Validity | Follows what's typed, so Submit is blocked even before blur. Empty and `required` gives `valueMissing`, anything else `badInput` |
-| Enter | Shadow-root inputs don't submit the outer form, so Enter commits, updates validity, and calls `requestSubmit()`, which validates like a native Enter |
+| Enter | Shadow-root inputs don't submit the outer form, so Enter commits, updates validity, and clicks the form's submit button, like a native Enter. If that button is disabled, nothing happens. With no submit button, it calls `requestSubmit()` |
 | Reset | `formResetCallback` restores the `selecteddate` attribute, the same default-vs-current split as `value` on `<input>`. No `change` |
 | Disabled | `disabled`, or `formDisabledCallback` from a `<fieldset>`. Disabled fields don't validate |
 | Restore | `formStateRestoreCallback` puts the value back on back/forward navigation |

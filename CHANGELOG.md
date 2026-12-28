@@ -2,6 +2,12 @@
 
 This project follows [semantic versioning](https://semver.org): a major version for changes that can break a page, minor for new features, patch for fixes.
 
+## 1.0.4 (2026-12-27)
+
+- Fixed: during a `change` event, the form still held the previous date, so a page that submitted or read its form on `change` got the old value.
+- Fixed: setting `selectedDate` to `undefined` or `null`, or removing the `selecteddate` attribute, threw an error, and in the React wrapper the field didn't appear. It now clears the date. `strings` set to `null` uses the default text.
+- Fixed: Enter in the field now acts like Enter in a plain input. It uses the form's submit button, so that button's `name` and `value` are sent, and it does nothing while that button is disabled.
+
 ## 1.0.3 (2026-12-01)
 
 - Fixed: the calendar's rows grew and shrank while the page scrolled. Rows are now sized once when the calendar opens.
